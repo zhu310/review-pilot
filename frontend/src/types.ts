@@ -1,138 +1,240 @@
-// 前端与后端 API 对齐的数据类型定义。
-export interface Citation {
-  document_id: number
-  filename: string
-  chunk_id: string
-  text: string
-  score?: number
-  rerank_score?: number
-  location?: string
-  highlight?: string
+export type UserRole = 'admin' | 'student'
+
+export interface UserProfile {
+  id: number
+  name: string
+  email: string
+  role: UserRole
 }
 
-export interface TraceStep {
+export interface AuthResponse {
+  token: string
+  user: UserProfile
+}
+
+export interface TaskField {
+  id?: number | null
+  field_key: string
+  label: string
+  description: string
+  data_type: string
+  required: boolean
+  source_material: string
+  allow_ai_suggestion: boolean
+}
+
+export interface TaskRule {
+  id?: number | null
+  name: string
+  rule_type: string
+  field_key?: string | null
+  config: Record<string, unknown>
+  severity: string
+  message: string
+  enabled: boolean
+  source?: string
+  applicant_visible?: boolean
+  applicant_message?: string
+  confirmed?: boolean
+  decision?: string
+}
+
+export interface ReviewPolicy {
+  mode: 'calibration' | 'assisted_review' | 'auto_review' | 'suspended'
+  min_review_samples: number
+  max_error_rate: number
+  max_false_approve_rate: number
+  auto_approve_confidence: number
+  manual_review_confidence: number
+  sampling_rate: number
+  high_risk_manual_review: boolean
+}
+
+export interface MaterialRequirement {
+  id: number
+  name: string
+  description: string
+  required: boolean
+  accepted_types: string[]
+  min_count: number
+  max_count: number
+  requires_template: boolean
+  missing_message: string
+}
+
+export interface TemplateLibraryItem {
+  id: number
+  task_id?: number | null
+  name: string
+  template_type: string
+  file_type: string
+  source: string
+  version: string
+  description: string
+  fields: Record<string, unknown>[]
+  related_rules: Record<string, unknown>[]
+  status: string
+  download_url: string
+}
+
+export interface TaskAsset {
+  id: number
+  task_id?: number | null
+  asset_type: string
+  original_name: string
+  file_type: string
+  content_type: string
+  size: number
+  description: string
+  download_url: string
+}
+
+export interface ApprovalTask {
+  id: number
+  title: string
+  description: string
+  category: string
+  status: string
+  start_at?: string | null
+  end_at?: string | null
+  output_format: string
+  ai_features: Record<string, boolean>
+  review_policy: ReviewPolicy
+  creation_source: 'scene' | 'history' | 'custom'
+  scene_template_version_id?: number | null
+  copied_from_task_id?: number | null
+  parameter_values: Record<string, unknown>
+  current_task_version_id?: number | null
+  fields: TaskField[]
+  rules: TaskRule[]
+  materials: MaterialRequirement[]
+  templates: Omit<TemplateLibraryItem, 'id' | 'task_id'>[]
+  assets: TaskAsset[]
+  submission_count: number
+  pending_count: number
+  manual_review_count: number
+  created_at?: string | null
+  updated_at?: string | null
+  published_at?: string | null
+}
+
+export interface Submission {
+  id: number
+  task_id: number
+  task_version_id?: number | null
+  student_id?: number | null
   title: string
   status: string
-  detail: string
+  current_round: number
+  form_payload: Record<string, unknown>
+  files: Record<string, unknown>[]
+  review_comment: string
+  reviewed_at?: string | null
 }
 
-export interface AskResponse {
-  intent?: string
-  answer: string
-  citations: Citation[]
-  suggestions: string[]
-  trace: TraceStep[]
-  fallback_used: boolean
+export interface SubmissionArchiveItem {
+  submission: Submission
+  student?: UserProfile | null
+  task?: ApprovalTask | null
+  latest_version?: SubmissionVersion | null
+  latest_review?: ReviewResult | null
+  latest_admin_review?: AdminReviewResult | null
+  first_submitted_at?: string | null
+  latest_submitted_at?: string | null
+  needs_manual_review: boolean
 }
 
-export interface OCRResponse {
-  document_id?: number | null
-  chunks_indexed?: number
-  filename: string
-  engine: string
+export interface SubmissionVersionArchive {
+  version: SubmissionVersion
+  review?: ReviewResult | null
+  admin_review?: AdminReviewResult | null
+}
+
+export interface SubmissionDossier {
+  submission: Submission
+  task: ApprovalTask
+  student?: UserProfile | null
+  versions: SubmissionVersionArchive[]
+  revision_rounds: RevisionRound[]
+  latest_review?: ReviewResult | null
+  latest_admin_review?: AdminReviewResult | null
+  needs_manual_review: boolean
+}
+
+export interface EvidenceItem {
+  field_key: string
+  source_file: string
+  page?: number | null
   text: string
-  extracted_fields: Record<string, string>
-  raw_fields?: Record<string, unknown>[]
-  field_matches?: Record<string, unknown>[]
-  unmapped_fields?: Record<string, unknown>[]
-  lines: string[]
-  fallback_used: boolean
+  confidence: number
 }
 
-export interface AuditRuleHit {
-  rule_name: string
-  severity: string
-  result: string
-  field_name?: string | null
-  suggestion: string
-}
-
-export interface AuditResponse {
-  material_name: string
-  recognized_fields: Record<string, string>
-  raw_fields?: Record<string, unknown>[]
-  field_matches?: Record<string, unknown>[]
-  unmapped_fields?: Record<string, unknown>[]
-  missing_items: string[]
-  warnings: string[]
-  passed: boolean
-  conclusion: string
-  level: string
-  rule_hits: AuditRuleHit[]
+export interface ReviewResult {
+  submission_id: number
+  version_id?: number | null
+  version_no?: number | null
+  status: string
+  risk_level: string
+  route: string
+  extracted_fields: Record<string, unknown>
+  missing_fields: string[]
+  missing_materials: string[]
+  template_errors: string[]
+  inconsistent_fields: Record<string, unknown>[]
   risk_items: string[]
   suggestions: string[]
-  completeness_score: number
+  evidence: EvidenceItem[]
+  confidence: number
+  findings: ReviewFinding[]
 }
 
-export interface FormFillResponse {
-  fields: Record<string, string>
-  template_name: string
-  missing_fields: string[]
-  quality?: Record<string, unknown>
-  prefill_sources?: Record<string, unknown>
-  review_fields?: string[]
-  quality_warnings?: string[]
-  raw_fields?: Record<string, unknown>[]
-  field_matches?: Record<string, unknown>[]
-  unmapped_fields?: Record<string, unknown>[]
+export interface AdminReviewResult {
+  submission_id: number
+  version_id?: number | null
+  version_no?: number | null
+  decision: string
+  comment: string
+  ai_status: string
+  ai_risk_level: string
+  ai_confidence: number
+  ai_human_consistent: boolean
+  reviewed_at?: string | null
 }
 
-export interface WorkflowStep {
-  title: string
-  detail: string
-  deadline?: string | null
-}
-
-export interface WorkflowResponse {
-  intent: string
-  summary: string
-  todos: string[]
-  steps: WorkflowStep[]
-  required_materials: string[]
-  risk_reminders: string[]
-  fallback_used?: boolean
-}
-
-export interface NoticeEvidence {
-  document_id: number
-  filename: string
-  text: string
-  location?: string | null
-}
-
-export interface NoticeTaskCard {
-  title: string
-  deadline?: string | null
-  submit_method?: string | null
-  required_materials: string[]
-  steps: string[]
-  risk_reminders: string[]
-  evidence: NoticeEvidence[]
+export interface ReviewFinding {
+  id?: number | null
+  finding_type: string
+  description: string
+  file_name: string
+  asset_id?: number | null
+  page?: number | null
+  field_key: string
+  rule_basis: string
+  evidence_text: string
+  risk_level: string
+  suggestion: string
   status: string
 }
 
-export interface NoticeTaskResponse {
-  summary: string
-  tasks: NoticeTaskCard[]
-  missing_information: string[]
-  cross_document_risks: string[]
-  fallback_used: boolean
+export interface SubmissionVersion {
+  id: number
+  submission_id: number
+  version_no: number
+  title: string
+  status: string
+  form_payload: Record<string, unknown>
+  files: Record<string, unknown>[]
+  change_summary: string[]
+  created_at: string
 }
 
-export interface DraftSection {
-  field_name: string
-  draft: string
-  basis: string
-  needs_user_input: boolean
-}
-
-export interface FillAssistantResponse {
-  required_information: string[]
-  questions: string[]
-  draft_sections: DraftSection[]
-  risks: string[]
-  evidence: NoticeEvidence[]
-  fallback_used: boolean
+export interface RevisionRound {
+  submission_id: number
+  round_no: number
+  status: string
+  findings: Record<string, unknown>[]
+  suggestions: string[]
+  fixed_items: string[]
 }
 
 export interface DashboardMetric {
@@ -141,149 +243,80 @@ export interface DashboardMetric {
   trend: string
 }
 
-export interface SummaryResponse {
-  project_name: string
-  documents_count: number
-  ask_count: number
-  audit_count: number
-  form_count: number
-  workflow_count: number
-  highlight: string
+export interface DashboardResponse {
   metrics: DashboardMetric[]
-  business_value: string[]
-  scenarios: string[]
-  demo_mode: boolean
+  tasks: ApprovalTask[]
+  submissions: Submission[]
+  alerts: string[]
 }
 
-export interface HistoryItem {
-  id?: number | null
-  type: string
-  title: string
-  summary: string
-  created_at: string
-}
-
-export interface DocumentItem {
+export interface SceneTemplateVersion {
   id: number
-  filename: string
-  source: string
-  source_type: string
-  scenario: string
+  scene_template_id: number
+  display_name: string
+  academic_year_label?: string | null
+  parameter_schema: TaskParameterSchema[]
   created_at: string
+  effective_from?: string | null
+  effective_to?: string | null
+  is_active: boolean
+  specification_summary?: {
+    materials?: Record<string, unknown>[]
+    fields?: Record<string, unknown>[]
+    rules?: string[]
+  }
 }
 
-export interface DocumentDetail extends DocumentItem {
-  content: string
-  file_path?: string | null
-}
-
-export interface RulePolicyItem {
+export interface SceneTemplate {
   id: number
-  rule_name: string
-  scenario: string
-  field_name?: string | null
-  operator: string
-  expected_value?: string | null
-  severity: string
-  suggestion: string
-}
-
-export interface CapabilityItem {
   name: string
+  description: string
+  scene_key: string
+  scope: string
   status: string
-  detail: string
-}
-
-export interface CapabilityResponse {
-  required: CapabilityItem[]
-  recommended: CapabilityItem[]
-  extensions: CapabilityItem[]
-  model_runtime: Record<string, unknown>
-}
-
-export interface TaskDetail {
-  id: number
-  type: string
-  title: string
-  summary: string
-  payload: Record<string, unknown>
-  created_at: string
-}
-
-export interface SessionEventItem {
-  id: number
-  event_type: string
-  title: string
-  payload: Record<string, unknown>
-  created_at: string
-}
-
-export interface SessionItem {
-  id: number
-  name: string
-  scenario: string
-  summary: string
-  document_ids: number[]
-  created_at: string
-  updated_at: string
-}
-
-export interface SessionDetail extends SessionItem {
-  events: SessionEventItem[]
-}
-
-export interface MemoryItem {
-  id: number
-  key: string
-  value: string
   category: string
-  source: string
-  confirmed: boolean
-  created_at: string
-  updated_at: string
+  versions: SceneTemplateVersion[]
 }
 
-export interface DataAnalysisColumn {
-  name: string
-  type: string
-  non_null: number
-  missing: number
-  unique: number
-}
-
-export interface NumericSummary {
-  column: string
-  min: number | null
-  max: number | null
-  mean: number | null
-  sum: number | null
-}
-
-export interface DataAnalysisBlock {
+export interface TaskParameterSchema {
   key: string
-  file_name: string
-  sheet: string
-  row_count: number
-  column_count: number
-  missing_cells: number
-  missing_rate: number
-  columns: DataAnalysisColumn[]
-  numeric_summary: NumericSummary[]
-  preview: Record<string, unknown>[]
+  label: string
+  data_type: 'date' | 'date_range' | 'integer' | 'decimal' | 'enum' | 'enum_mapping' | 'boolean' | 'string' | string
+  required?: boolean
+  default_value?: unknown
+  description?: string
+  validation?: Record<string, unknown>
+  options?: string[]
+  applicant_visible?: boolean
 }
 
-export interface DataAnalysisResponse {
-  session_id?: number
-  task: string
-  files: { file_name: string; blocks: number }[]
-  block_count: number
-  blocks: DataAnalysisBlock[]
-  insights: string
-  fallback_used: boolean
+export interface PublishCheckResponse {
+  can_publish: boolean
+  blocking_errors: string[]
+  warnings: string[]
+  suggestions: string[]
+  missing_parameters: string[]
+  confirmed_rules_count: number
+  applicant_visible_requirements: Record<string, unknown>[]
 }
 
-export interface DataAnalysisChatResponse {
-  question: string
-  answer: string
-  fallback_used: boolean
+export interface TaskVersionResponse {
+  id: number
+  task_id: number
+  version_no: number
+  snapshot: Record<string, unknown>
+  published_at: string
+}
+
+export interface ApplicantRequirements {
+  task_id: number
+  task_version_id: number
+  title: string
+  description: string
+  required_materials: Record<string, unknown>[]
+  optional_materials: Record<string, unknown>[]
+  fields: Record<string, unknown>[]
+  templates: Record<string, unknown>[]
+  public_parameters: Record<string, unknown>[]
+  public_rules: string[]
 }

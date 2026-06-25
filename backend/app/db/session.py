@@ -1,18 +1,30 @@
-"""数据库引擎和按请求生命周期管理的会话依赖。"""
+"""Database engine and request-scoped SQLAlchemy session dependency."""
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.config import settings
 
 
-# 引擎放在模块级别，所有路由复用同一个连接池，避免每次请求重复创建连接。
-engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+engine = None
+SessionLocal = None
+
+
+def get_engine():
+    global engine, SessionLocal
+    if engine is None:
+        engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
+        SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    return engine
+
+
+def get_sessionmaker():
+    get_engine()
+    return SessionLocal
 
 
 def get_db():
-    """向路由提供数据库会话，并在请求结束后确保关闭。"""
-    db = SessionLocal()
+    session_factory = get_sessionmaker()
+    db = session_factory()
     try:
         yield db
     finally:

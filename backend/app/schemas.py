@@ -1,413 +1,468 @@
-"""
-API 的 Pydantic 请求和响应结构。
-把接口契约集中在这里，方便同时查看后端路由入参、返回值以及前端需要消费的数据形状。
-Pydantic 就是 Python 项目里负责“检查数据格式、转换数据类型、定义数据结构”的工具。
-在项目里，它主要服务于 FastAPI：请求体、响应体、配置文件，都会用到它。
-"""
+"""Pydantic contracts for Campus Agent APIs."""
 
-"""
-schemas.py 一般定义的是接口数据模型，也就是 API 收到什么、返回什么。
-它关心请求体校验、响应格式、哪些字段允许客户端传、哪些字段应该隐藏、字段如何序列化等。
-FastAPI 里通常用 Pydantic schema 来做这个。
-"""
+from enum import Enum
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
-from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class UploadResponse(BaseModel):
-    document_id: int
-    filename: str
-    chunks_indexed: int
-    status: str = "indexed"
-
-
-class DocumentItem(BaseModel):
+class UserProfile(BaseModel):
     id: int
-    filename: str
-    source: str
-    source_type: str
-    scenario: str
-    created_at: str
+    name: str
+    email: str
+    role: str
 
 
-class DocumentDetail(DocumentItem):
-    content: str
-    file_path: Optional[str] = None
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str
+    password: str = Field(..., min_length=6)
+    role: str = "student"
 
 
-class AskRequest(BaseModel):
-    question: str = Field(..., min_length=1)
-    scenario: str = "competition_registration"
-    document_ids: List[int] = Field(default_factory=list)
-    session_id: Optional[int] = None
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
+    password: str
 
 
-class Citation(BaseModel):
-    document_id: int
-    filename: str
-    chunk_id: str
-    text: str
-    score: Optional[float] = None
-    rerank_score: Optional[float] = None
-    location: Optional[str] = None
-    highlight: Optional[str] = None
+class AuthResponse(BaseModel):
+    token: str
+    user: UserProfile
 
 
-class TraceStep(BaseModel):
+class TaskFieldPayload(BaseModel):
+    id: Optional[int] = None
+    field_key: str
+    label: str
+    description: str = ""
+    data_type: str = "text"
+    required: bool = True
+    source_material: str = ""
+    allow_ai_suggestion: bool = True
+
+
+class TaskRulePayload(BaseModel):
+    id: Optional[int] = None
+    name: str
+    rule_type: str
+    field_key: Optional[str] = None
+    config: Dict[str, Any] = Field(default_factory=dict)
+    severity: str = "medium"
+    message: str = ""
+    enabled: bool = True
+    source: str = "custom"
+    applicant_visible: bool = True
+    applicant_message: str = ""
+    confirmed: bool = True
+    decision: str = "active"
+
+
+class ReviewPolicyPayload(BaseModel):
+    mode: str = "calibration"
+    min_review_samples: int = 50
+    max_error_rate: float = 0.03
+    max_false_approve_rate: float = 0
+    auto_approve_confidence: float = 0.92
+    manual_review_confidence: float = 0.75
+    sampling_rate: float = 0.1
+    high_risk_manual_review: bool = True
+
+
+class MaterialRequirementPayload(BaseModel):
+    name: str
+    description: str = ""
+    required: bool = True
+    accepted_types: List[str] = Field(default_factory=list)
+    min_count: int = 1
+    max_count: int = 1
+    requires_template: bool = False
+    missing_message: str = ""
+
+
+class MaterialRequirementResponse(MaterialRequirementPayload):
+    id: int
+
+
+class TaskStatus(str, Enum):
+    draft = "draft"
+    published = "published"
+    closed = "closed"
+    archived = "archived"
+
+
+class TemplateLibraryItemPayload(BaseModel):
+    name: str
+    template_type: str = "application_form"
+    file_type: str = "docx"
+    source: str = "uploaded_by_admin"
+    version: str = "v1"
+    description: str = ""
+    fields: List[Dict[str, Any]] = Field(default_factory=list)
+    related_rules: List[Dict[str, Any]] = Field(default_factory=list)
+    status: str = "draft"
+    download_url: str = ""
+
+
+class TemplateLibraryItemResponse(TemplateLibraryItemPayload):
+    id: int
+    task_id: Optional[int] = None
+
+
+class TaskAssetResponse(BaseModel):
+    id: int
+    task_id: Optional[int] = None
+    asset_type: str
+    original_name: str
+    file_type: str = ""
+    content_type: str = "application/octet-stream"
+    size: int = 0
+    description: str = ""
+    download_url: str
+
+
+class TaskCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str = ""
+    category: str = "general"
+    status: TaskStatus = TaskStatus.draft
+    start_at: Optional[str] = None
+    end_at: Optional[str] = None
+    output_format: str = "review_report"
+    ai_features: Dict[str, bool] = Field(default_factory=dict)
+    review_policy: ReviewPolicyPayload = Field(default_factory=ReviewPolicyPayload)
+    fields: List[TaskFieldPayload] = Field(default_factory=list)
+    rules: List[TaskRulePayload] = Field(default_factory=list)
+    materials: List[MaterialRequirementPayload] = Field(default_factory=list)
+    templates: List[TemplateLibraryItemPayload] = Field(default_factory=list)
+    creation_source: Literal["scene", "history", "custom"] = "custom"
+    scene_template_version_id: Optional[int] = None
+    copied_from_task_id: Optional[int] = None
+    parameter_values: Dict[str, Any] = Field(default_factory=dict)
+
+
+class TaskUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = None
+    description: Optional[str] = None
+    start_at: Optional[str] = None
+    end_at: Optional[str] = None
+    status: Optional[TaskStatus] = None
+    parameter_values: Optional[Dict[str, Any]] = None
+
+
+class TaskFieldUpdatePayload(TaskFieldPayload):
+    id: Optional[int] = None
+    field_key: Optional[str] = None
+    label: Optional[str] = None
+    description: Optional[str] = None
+    data_type: Optional[str] = None
+    required: Optional[bool] = None
+    source_material: Optional[str] = None
+    allow_ai_suggestion: Optional[bool] = None
+
+
+class TaskRuleUpdatePayload(TaskRulePayload):
+    id: Optional[int] = None
+    name: Optional[str] = None
+    rule_type: Optional[str] = None
+    field_key: Optional[str] = None
+    config: Optional[Dict[str, Any]] = None
+    severity: Optional[str] = None
+    message: Optional[str] = None
+    enabled: Optional[bool] = None
+    source: Optional[str] = None
+    applicant_visible: Optional[bool] = None
+    applicant_message: Optional[str] = None
+    confirmed: Optional[bool] = None
+    decision: Optional[str] = None
+
+
+class TaskResponse(TaskCreateRequest):
+    id: int
+    creation_source: Literal["scene", "history", "custom"] = "custom"
+    scene_template_version_id: Optional[int] = None
+    copied_from_task_id: Optional[int] = None
+    parameter_values: Dict[str, Any] = Field(default_factory=dict)
+    current_task_version_id: Optional[int] = None
+    materials: List[MaterialRequirementResponse] = Field(default_factory=list)
+    submission_count: int = 0
+    pending_count: int = 0
+    manual_review_count: int = 0
+    assets: List[TaskAssetResponse] = Field(default_factory=list)
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    published_at: Optional[str] = None
+
+
+class SubmissionCreateRequest(BaseModel):
+    student_id: Optional[int] = None
+    title: str
+    form_payload: Dict[str, Any] = Field(default_factory=dict)
+    files: List["SubmissionFilePayload"] = Field(default_factory=list)
+
+
+class SubmissionFilePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: int
+    material_name: str = ""
+    material_id: Optional[int] = None
+    name: str = ""
+    type: str = ""
+    download_url: str = ""
+    template_version: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_client_trusted_fields(cls, data):
+        if not isinstance(data, dict):
+            return data
+        forbidden = {
+            "content_text",
+            "parser",
+            "parse_status",
+            "parse_warning",
+            "parse_warnings",
+            "extracted_fields",
+            "ocr_text",
+            "ocr_content",
+            "template_validation",
+            "template_validation_result",
+            "template_valid",
+        }
+        present = sorted(forbidden & set(data))
+        if present:
+            raise ValueError(f"client cannot provide trusted review fields: {', '.join(present)}")
+        return data
+
+
+class SubmissionResponse(BaseModel):
+    id: int
+    task_id: int
+    task_version_id: Optional[int] = None
+    student_id: Optional[int] = None
     title: str
     status: str
-    detail: str
+    current_round: int = 1
+    form_payload: Dict[str, Any]
+    files: List[Dict[str, Any]]
+    review_comment: str = ""
+    reviewed_at: Optional[str] = None
 
 
-class AskResponse(BaseModel):
-    intent: str = "knowledge_qa"
-    answer: str
-    citations: List[Citation]
-    suggestions: List[str] = []
-    trace: List[TraceStep] = []
-    fallback_used: bool = False
-
-
-class OCRResponse(BaseModel):
-    document_id: Optional[int] = None
-    chunks_indexed: int = 0
-    filename: str
-    engine: str
+class EvidenceItem(BaseModel):
+    field_key: str
+    source_file: str
+    page: Optional[int] = None
     text: str
-    extracted_fields: Dict[str, Any]
-    open_fields: Dict[str, Any] = Field(default_factory=dict)
-    document_structure: Dict[str, Any] = Field(default_factory=dict)
-    raw_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    field_matches: List[Dict[str, Any]] = Field(default_factory=list)
-    unmapped_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    lines: List[str]
-    fallback_used: bool = False
+    confidence: float = 0.0
 
 
-class AuditRequest(BaseModel):
-    material_name: str
-    text: str
-    task_type: str = "competition_registration"
-    scenario: str = "competition_registration"
-    ocr_fields: Dict[str, Any] = Field(default_factory=dict)
-    document_ids: List[int] = Field(default_factory=list)
-    session_id: Optional[int] = None
-
-
-class ExtractFieldsRequest(BaseModel):
-    text: str
-    scenario: str = "competition_registration"
-    ocr_fields: Dict[str, Any] = Field(default_factory=dict)
-    document_ids: List[int] = Field(default_factory=list)
-    session_id: Optional[int] = None
-
-
-class ExtractFieldsResponse(BaseModel):
-    fields: Dict[str, Any]
-    open_fields: Dict[str, Any] = Field(default_factory=dict)
-    synonym_fields: Dict[str, Any] = Field(default_factory=dict)
-    document_structure: Dict[str, Any] = Field(default_factory=dict)
-    raw_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    field_matches: List[Dict[str, Any]] = Field(default_factory=list)
-    unmapped_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    missing_fields: List[str]
-    scenario: str
-
-
-class AuditRuleHit(BaseModel):
-    rule_name: str
-    severity: str
-    result: str
-    field_name: Optional[str] = None
-    suggestion: str
-
-
-class AuditResponse(BaseModel):
-    material_name: str
-    recognized_fields: Dict[str, Any]
-    open_fields: Dict[str, Any] = Field(default_factory=dict)
-    synonym_fields: Dict[str, Any] = Field(default_factory=dict)
-    document_structure: Dict[str, Any] = Field(default_factory=dict)
-    raw_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    field_matches: List[Dict[str, Any]] = Field(default_factory=list)
-    unmapped_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    missing_items: List[str]
-    warnings: List[str]
-    passed: bool
-    conclusion: str
-    level: str
-    rule_hits: List[AuditRuleHit]
-    risk_items: List[str]
-    suggestions: List[str]
-    completeness_score: int
-    extraction_confidence: float = 0
-    needs_human_review: bool = False
-    llm_fallback_used: bool = False
-
-
-class FormFillRequest(BaseModel):
-    text: str
-    extracted_fields: Dict[str, Any] = Field(default_factory=dict)
-    scenario: str = "competition_registration"
-    document_ids: List[int] = Field(default_factory=list)
-    session_id: Optional[int] = None
-
-
-class FormFillResponse(BaseModel):
-    fields: Dict[str, Any]
-    template_name: str
-    missing_fields: List[str]
-    quality: Dict[str, Any] = Field(default_factory=dict)
-    source_structure: Dict[str, Any] = Field(default_factory=dict)
-    prefill_tables: List[Dict[str, Any]] = Field(default_factory=list)
-    open_fields: Dict[str, Any] = Field(default_factory=dict)
-    prefill_sources: Dict[str, Any] = Field(default_factory=dict)
-    review_fields: List[str] = Field(default_factory=list)
-    quality_warnings: List[str] = Field(default_factory=list)
-    raw_fields: List[Dict[str, Any]] = Field(default_factory=list)
-    field_matches: List[Dict[str, Any]] = Field(default_factory=list)
-    unmapped_fields: List[Dict[str, Any]] = Field(default_factory=list)
-
-
-class ReviewCreateRequest(BaseModel):
-    task_id: Optional[int] = None
-    material_name: str = "待复核材料"
-    scenario: str = "other"
-    original_payload: Dict[str, Any] = Field(default_factory=dict)
-    corrected_fields: Dict[str, Any] = Field(default_factory=dict)
-    notes: str = ""
-
-
-class ReviewUpdateRequest(BaseModel):
-    corrected_fields: Dict[str, Any] = Field(default_factory=dict)
-    status: str = "reviewed"
-    notes: str = ""
+class ReviewFindingResponse(BaseModel):
+    id: Optional[int] = None
+    finding_type: str
+    description: str
+    file_name: str = ""
+    asset_id: Optional[int] = None
+    page: Optional[int] = None
+    field_key: str = ""
+    rule_basis: str = ""
+    evidence_text: str = ""
+    risk_level: str = "medium"
+    suggestion: str = ""
+    status: str = "open"
 
 
 class ReviewResponse(BaseModel):
-    id: int
-    task_id: Optional[int] = None
-    material_name: str
-    scenario: str
+    submission_id: int
+    version_id: Optional[int] = None
+    version_no: Optional[int] = None
     status: str
-    original_payload: Dict[str, Any]
-    corrected_fields: Dict[str, Any]
-    notes: str
+    risk_level: str
+    route: str
+    extracted_fields: Dict[str, Any]
+    missing_fields: List[str]
+    missing_materials: List[str]
+    template_errors: List[str]
+    inconsistent_fields: List[Dict[str, Any]]
+    risk_items: List[str]
+    suggestions: List[str]
+    evidence: List[EvidenceItem]
+    confidence: int
+    findings: List[ReviewFindingResponse] = Field(default_factory=list)
+
+
+class SubmissionVersionResponse(BaseModel):
+    id: int
+    submission_id: int
+    version_no: int
+    title: str
+    status: str
+    form_payload: Dict[str, Any]
+    files: List[Dict[str, Any]]
+    change_summary: List[str]
     created_at: str
-    updated_at: str
 
 
-class WorkflowRequest(BaseModel):
-    request_text: str
-    scenario: str = "competition_registration"
-    document_ids: List[int] = Field(default_factory=list)
-    session_id: Optional[int] = None
+class RevisionRoundResponse(BaseModel):
+    submission_id: int
+    round_no: int
+    status: str
+    findings: List[Dict[str, Any]]
+    suggestions: List[str]
+    fixed_items: List[str] = Field(default_factory=list)
 
 
-class WorkflowStep(BaseModel):
-    title: str
-    detail: str
-    deadline: Optional[str] = None
+class AdminReviewRequest(BaseModel):
+    decision: Literal["approved", "rejected", "need_revision"]
+    comment: str = ""
+    modified_findings: List[Dict[str, Any]] = Field(default_factory=list)
 
 
-class WorkflowResponse(BaseModel):
-    intent: str
-    summary: str
-    todos: List[str]
-    steps: List[WorkflowStep]
-    required_materials: List[str]
-    risk_reminders: List[str]
-    fallback_used: bool = False
+class AdminReviewResponse(BaseModel):
+    submission_id: int
+    version_id: Optional[int] = None
+    version_no: Optional[int] = None
+    decision: str
+    comment: str
+    ai_status: str = ""
+    ai_risk_level: str = ""
+    ai_confidence: int = 0
+    ai_human_consistent: bool = False
+    reviewed_at: Optional[str] = None
 
 
-class NoticeTaskRequest(BaseModel):
-    document_ids: List[int] = Field(default_factory=list)
-    user_goal: str = "帮我整理这些通知需要做什么"
-    scenario: str = "general"
-    session_id: Optional[int] = None
+class SubmissionArchiveItem(BaseModel):
+    submission: SubmissionResponse
+    student: Optional[UserProfile] = None
+    task: Optional[TaskResponse] = None
+    latest_version: Optional[SubmissionVersionResponse] = None
+    latest_review: Optional[ReviewResponse] = None
+    latest_admin_review: Optional[AdminReviewResponse] = None
+    first_submitted_at: Optional[str] = None
+    latest_submitted_at: Optional[str] = None
+    needs_manual_review: bool = False
 
 
-class NoticeEvidence(BaseModel):
-    document_id: int
-    filename: str
-    text: str
-    location: Optional[str] = None
+class SubmissionVersionArchive(BaseModel):
+    version: SubmissionVersionResponse
+    review: Optional[ReviewResponse] = None
+    admin_review: Optional[AdminReviewResponse] = None
 
 
-class NoticeTaskCard(BaseModel):
-    title: str
-    deadline: Optional[str] = None
-    submit_method: Optional[str] = None
-    required_materials: List[str] = Field(default_factory=list)
-    steps: List[str] = Field(default_factory=list)
-    risk_reminders: List[str] = Field(default_factory=list)
-    evidence: List[NoticeEvidence] = Field(default_factory=list)
-    status: str = ""
-
-
-class NoticeTaskResponse(BaseModel):
-    summary: str
-    tasks: List[NoticeTaskCard]
-    missing_information: List[str] = Field(default_factory=list)
-    cross_document_risks: List[str] = Field(default_factory=list)
-    fallback_used: bool = False
-
-
-class FillAssistantRequest(BaseModel):
-    document_ids: List[int] = Field(default_factory=list)
-    user_profile: str = ""
-    form_text: str = ""
-    draft_content: str = ""
-    scenario: str = "general"
-    session_id: Optional[int] = None
-
-
-class DraftSection(BaseModel):
-    field_name: str
-    draft: str
-    basis: str = ""
-    needs_user_input: bool = False
-
-
-class FillAssistantResponse(BaseModel):
-    required_information: List[str] = Field(default_factory=list)
-    questions: List[str] = Field(default_factory=list)
-    draft_sections: List[DraftSection] = Field(default_factory=list)
-    risks: List[str] = Field(default_factory=list)
-    evidence: List[NoticeEvidence] = Field(default_factory=list)
-    fallback_used: bool = False
-
-
-class ModelProviderRequest(BaseModel):
-    provider: str
+class SubmissionDossierResponse(BaseModel):
+    submission: SubmissionResponse
+    task: TaskResponse
+    student: Optional[UserProfile] = None
+    versions: List[SubmissionVersionArchive] = Field(default_factory=list)
+    revision_rounds: List[RevisionRoundResponse] = Field(default_factory=list)
+    latest_review: Optional[ReviewResponse] = None
+    latest_admin_review: Optional[AdminReviewResponse] = None
+    needs_manual_review: bool = False
 
 
 class DashboardMetric(BaseModel):
     label: str
     value: str
-    trend: str
+    trend: str = ""
 
 
-class DashboardSummary(BaseModel):
-    project_name: str
-    documents_count: int
-    ask_count: int
-    audit_count: int
-    form_count: int
-    workflow_count: int
-    highlight: str
+class DashboardResponse(BaseModel):
     metrics: List[DashboardMetric]
-    business_value: List[str]
-    scenarios: List[str]
-    demo_mode: bool
+    tasks: List[TaskResponse]
+    submissions: List[SubmissionResponse]
+    alerts: List[str]
 
 
-class HistoryItem(BaseModel):
-    id: Optional[int] = None
-    type: str
-    title: str
-    summary: str
-    created_at: str
-
-
-class TaskDetail(BaseModel):
+class SceneTemplateVersionResponse(BaseModel):
     id: int
-    type: str
-    title: str
-    summary: str
-    payload: Dict[str, Any]
+    scene_template_id: int
+    display_name: str
+    academic_year_label: Optional[str] = None
+    parameter_schema: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: str
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    is_active: bool
+    specification_summary: Dict[str, Any] = Field(default_factory=dict)
 
 
-class SessionCreateRequest(BaseModel):
-    name: str = "新的办理会话"
-    scenario: str = "general"
-    document_ids: List[int] = Field(default_factory=list)
-
-
-class SessionUpdateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
-
-
-class SessionEventCreateRequest(BaseModel):
-    event_type: str
-    title: str
-    payload: Dict[str, Any] = Field(default_factory=dict)
-
-
-class SessionEventItem(BaseModel):
-    id: int
-    event_type: str
-    title: str
-    payload: Dict[str, Any]
-    created_at: str
-
-
-class SessionItem(BaseModel):
+class SceneTemplateResponse(BaseModel):
     id: int
     name: str
-    scenario: str
-    summary: str = ""
-    document_ids: List[int] = Field(default_factory=list)
-    created_at: str
-    updated_at: str
-
-
-class SessionDetail(SessionItem):
-    events: List[SessionEventItem] = Field(default_factory=list)
-
-
-class MemoryCreateRequest(BaseModel):
-    key: str = Field(..., min_length=1)
-    value: str = Field(..., min_length=1)
-    category: str = "profile"
-    source: str = "user_confirmed"
-
-
-class MemoryItem(BaseModel):
-    id: int
-    key: str
-    value: str
+    description: str
+    scene_key: str
+    scope: str
+    status: str
     category: str
-    source: str
-    confirmed: bool
-    created_at: str
-    updated_at: str
+    versions: List[SceneTemplateVersionResponse] = Field(default_factory=list)
 
 
-class SaveRecordRequest(BaseModel):
-    task_name: str = "综合办理"
-    tool_name: str = "save_record"
-    status: str = "completed"
-    input_payload: Dict[str, Any] = Field(default_factory=dict)
-    output_payload: Dict[str, Any] = Field(default_factory=dict)
+class CreateFromSceneRequest(BaseModel):
+    scene_template_version_id: int
+    title: Optional[str] = None
+    description: Optional[str] = None
 
 
-class RulePolicyItem(BaseModel):
+class CopyTaskRequest(BaseModel):
+    source_task_id: int
+    title: Optional[str] = None
+    description: Optional[str] = None
+
+
+class PublishCheckResponse(BaseModel):
+    can_publish: bool
+    blocking_errors: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    suggestions: List[str] = Field(default_factory=list)
+    missing_parameters: List[str] = Field(default_factory=list)
+    confirmed_rules_count: int = 0
+    applicant_visible_requirements: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class TaskVersionResponse(BaseModel):
     id: int
-    rule_name: str
-    scenario: str
-    field_name: Optional[str]
-    operator: str
-    expected_value: Optional[str]
-    severity: str
-    suggestion: str
+    task_id: int
+    version_no: int
+    snapshot: Dict[str, Any]
+    published_at: str
 
 
-class AgentRunRequest(BaseModel):
-    request_text: str = ""
-    material_name: str = "当前材料"
-    material_text: str = ""
-    scenario: str = "competition_registration"
-    document_ids: List[int] = Field(default_factory=list)
+class ApplicantTaskRequirementsResponse(BaseModel):
+    task_id: int
+    task_version_id: int
+    title: str
+    description: str
+    required_materials: List[Dict[str, Any]] = Field(default_factory=list)
+    optional_materials: List[Dict[str, Any]] = Field(default_factory=list)
+    fields: List[Dict[str, Any]] = Field(default_factory=list)
+    templates: List[Dict[str, Any]] = Field(default_factory=list)
+    public_parameters: List[Dict[str, Any]] = Field(default_factory=list)
+    public_rules: List[str] = Field(default_factory=list)
 
 
-class AgentRunResponse(BaseModel):
-    intent: str
-    answer: Optional[AskResponse] = None
-    fields: Dict[str, Any]
-    audit: AuditResponse
-    form: FormFillResponse
-    workflow: WorkflowResponse
-    trace: List[TraceStep]
+class TemplateDraftRequest(BaseModel):
+    task_goal: str
+    field_descriptions: List[str] = Field(default_factory=list)
+
+
+class TemplateDraftResponse(BaseModel):
+    title: str
+    fields: List[TaskFieldPayload]
+    notes: List[str]
+
+
+class RuleDraftRequest(BaseModel):
+    rule_description: str
+
+
+class RuleDraftResponse(BaseModel):
+    rules: List[TaskRulePayload]
+    warnings: List[str]
